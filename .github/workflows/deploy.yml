@@ -1,0 +1,93 @@
+name: Build and Deploy Angular App to GitHub Pages
+
+on:
+  # Trigger on every push to main branch
+  push:
+    branches: [ main ]
+  
+  # Allow manual dispatch
+  workflow_dispatch:
+
+# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  # Build job
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Detect Angular project name
+      id: detect-project
+      run: |
+        # Extract project name from angular.json
+        PROJECT_NAME=$(jq -r '.projects | keys[0]' angular.json)
+        echo "project-name=$PROJECT_NAME" >> $GITHUB_OUTPUT
+        
+        # Extract output path from angular.json
+        OUTPUT_PATH=$(jq -r --arg project "$PROJECT_NAME" '.projects[$project].architect.build.options.outputPath' angular.json)
+        echo "output-path=$OUTPUT_PATH" >> $GITHUB_OUTPUT
+        
+        echo "Detected project: $PROJECT_NAME"
+        echo "Output path: $OUTPUT_PATH"
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Run tests
+      run: npm run test:ci
+      
+    - name: Build Angular application
+      run: npm run build -- --base-href '/TestingNewPrompts/'
+      
+    - name: Copy index.html to 404.html for SPA routing
+      run: cp ${{ steps.detect-project.outputs.output-path }}/index.html ${{ steps.detect-project.outputs.output-path }}/404.html
+      
+    - name: Setup Pages
+      uses: actions/configure-pages@v4
+      
+    - name: Upload artifact
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: ${{ steps.detect-project.outputs.output-path }}
+
+  # Deployment job
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
+      
+    - name: Output deployment URL
+      run: |
+        echo "🚀 Application deployed successfully!"
+        echo "📱 Live URL: ${{ steps.deployment.outputs.page_url }}"
+        echo ""
+        echo "🔧 Next steps:"
+        echo "1. Go to your repository Settings → Pages"
+        echo "2. Under 'Source', select 'GitHub Actions'"
+        echo "3. Your app will be available at the URL above"
